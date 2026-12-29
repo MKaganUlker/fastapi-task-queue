@@ -1,7 +1,11 @@
+from uuid import UUID
+
 from celery.result import AsyncResult
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, HTTPException, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from app import storage
 from app.celery_app import celery
 from app.tasks import build_report
 
@@ -31,9 +35,18 @@ def get_job(job_id: str) -> dict:
         body["progress"] = res.info
     elif res.state == "SUCCESS":
         body["result"] = res.result
+        body["report_url"] = f"/jobs/{job_id}/report.csv"
     elif res.state == "FAILURE":
         body["error"] = str(res.result)
     return body
+
+
+@app.get("/jobs/{job_id}/report.csv")
+def download_report(job_id: UUID) -> FileResponse:
+    path = storage.report_path(str(job_id))
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="report not ready or already deleted")
+    return FileResponse(path, media_type="text/csv", filename=f"report-{job_id}.csv")
 
 
 @app.delete("/jobs/{job_id}", status_code=202)

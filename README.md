@@ -1,5 +1,7 @@
 # fastapi-task-queue
 
+[![ci](https://github.com/MKaganUlker/fastapi-task-queue/actions/workflows/ci.yml/badge.svg)](https://github.com/MKaganUlker/fastapi-task-queue/actions/workflows/ci.yml)
+
 Long-running work moved out of the request path: a **FastAPI** endpoint accepts a job,
 **Celery** runs it on a worker through **Redis**, and the client polls for progress and the result.
 
@@ -19,7 +21,8 @@ client ──POST /jobs──► FastAPI ──enqueue──► Redis ──► 
 | Fairness | `prefetch_multiplier=1`, so one worker does not hoard long jobs |
 | Runaway jobs | soft and hard time limits |
 | Cancel | `DELETE /jobs/{id}` revokes the task |
-| Periodic work | Celery beat triggers an hourly placeholder task; old results expire in Redis by themselves after an hour |
+| Result file | The worker saves the CSV to a shared volume (write, then rename); `GET /jobs/{id}/report.csv` downloads it |
+| Periodic work | Celery beat runs a cleanup every 10 minutes that deletes reports older than an hour, when their Redis result expires too |
 | Health | `/health` answers `503 degraded` when the broker is down instead of crashing |
 | Idempotency | The report is a pure function of its input, so a retried job gives the same result |
 
@@ -30,6 +33,7 @@ docker compose up --build        # api on :8000, worker, beat, redis
 curl -X POST localhost:8000/jobs -H 'content-type: application/json' \
      -d '{"rows":[{"category":"books","amount":12.5}]}'
 curl localhost:8000/jobs/<id>
+curl -O localhost:8000/jobs/<id>/report.csv
 ```
 
 Tests run in Celery eager mode with in-memory transports, so they need no Redis:
@@ -41,7 +45,8 @@ pytest -q
 
 CI (GitHub Actions, free) also runs an integration job with a real Redis service and a
 real worker, sending a job that fails once and succeeds on retry. A third job starts the whole
-Docker Compose stack, sends a job through the API and checks that every service stays up.
+Docker Compose stack, sends a job through the API, downloads the report, waits for beat to have it deleted
+(with short retention) and checks that every service stays up.
 
 ## How it was built
 

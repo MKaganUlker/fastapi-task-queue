@@ -5,6 +5,7 @@ import io
 import time
 from collections import defaultdict
 
+from app import storage
 from app.celery_app import celery
 
 
@@ -33,7 +34,7 @@ def summarise(rows: list[dict]) -> dict:
     max_retries=3,
 )
 def build_report(self, rows: list[dict], fail_times: int = 0, delay: float = 0.0) -> dict:
-    """Builds a per-category CSV report.
+    """Builds a per-category report and saves its CSV for download.
 
     fail_times and delay exist only to demonstrate retries and progress in tests and demos.
     """
@@ -45,10 +46,12 @@ def build_report(self, rows: list[dict], fail_times: int = 0, delay: float = 0.0
             time.sleep(delay)
         if i % 100 == 0 or i == total - 1:
             self.update_state(state="PROGRESS", meta={"done": i + 1, "total": total})
-    return summarise(rows)
+    report = summarise(rows)
+    storage.save_report(self.request.id, report.pop("csv"))
+    return report
 
 
 @celery.task
-def cleanup_old_reports() -> str:
-    """Periodic job (Celery beat). Results expire via result_expires; this records the sweep."""
-    return "ok"
+def cleanup_old_reports() -> int:
+    """Periodic job (Celery beat): deletes report files past their retention time."""
+    return storage.delete_older_than(storage.RETENTION_SECONDS)

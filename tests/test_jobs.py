@@ -1,7 +1,10 @@
+import os
+import time
+
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.tasks import TransientError, build_report, summarise
+from app.tasks import TransientError, build_report, cleanup_old_reports, summarise
 
 client = TestClient(app)
 ROWS = [
@@ -42,6 +45,25 @@ def test_api_job_lifecycle():
     job = client.get(r.json()["status_url"]).json()
     assert job["state"] == "SUCCESS"
     assert job["result"]["totals"]["books"] == 15.0
+    report = client.get(job["report_url"])
+    assert report.headers["content-type"].startswith("text/csv")
+    assert report.text == "category,total\nbooks,15.00\ngames,20.00\n"
+
+
+def test_missing_report_and_bad_ids_are_rejected():
+    assert client.get("/jobs/00000000-0000-4000-8000-000000000000/report.csv").status_code == 404
+    assert client.get("/jobs/..%5Csecret/report.csv").status_code == 422
+
+
+def test_cleanup_deletes_only_old_reports(report_dir):
+    old, new, other = report_dir / "old.csv", report_dir / "new.csv", report_dir / "keep.txt"
+    for f in (old, new, other):
+        f.write_text("x")
+    two_hours_ago = time.time() - 7200
+    os.utime(old, (two_hours_ago, two_hours_ago))
+    os.utime(other, (two_hours_ago, two_hours_ago))
+    assert cleanup_old_reports.apply().get() == 1
+    assert sorted(p.name for p in report_dir.iterdir()) == ["keep.txt", "new.csv"]
 
 
 def test_api_rejects_empty_and_bad_rows():
