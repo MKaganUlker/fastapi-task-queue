@@ -1,0 +1,47 @@
+# fastapi-task-queue
+
+Long-running work moved out of the request path: a **FastAPI** endpoint accepts a job,
+**Celery** runs it on a worker through **Redis**, and the client polls for progress and the result.
+
+```
+client ──POST /jobs──► FastAPI ──enqueue──► Redis ──► Celery worker ──► result backend (Redis)
+   └──────GET /jobs/{id} (state, progress, result) ◄─────────────────────────┘
+```
+
+## Behaviour
+
+| Concern | How it is handled |
+|---|---|
+| Slow work | `POST /jobs` returns `202` with a job id immediately |
+| Progress | The task reports `PROGRESS` with `done/total`; `GET /jobs/{id}` shows it |
+| Flaky dependencies | `TransientError` is retried with exponential backoff and jitter, at most 3 times |
+| Worker crash | `acks_late` + `reject_on_worker_lost`: the message goes back to the queue |
+| Fairness | `prefetch_multiplier=1`, so one worker does not hoard long jobs |
+| Runaway jobs | soft and hard time limits |
+| Cancel | `DELETE /jobs/{id}` revokes the task |
+| Periodic work | Celery beat runs a cleanup task hourly |
+| Health | `/health` answers `503 degraded` when the broker is down instead of crashing |
+| Idempotency | The report is a pure function of its input, so a retried job gives the same result |
+
+## Run
+
+```bash
+docker compose up --build        # api on :8000, worker, beat, redis
+curl -X POST localhost:8000/jobs -H 'content-type: application/json' \
+     -d '{"rows":[{"category":"books","amount":12.5}]}'
+curl localhost:8000/jobs/<id>
+```
+
+Tests run in Celery eager mode with in-memory transports, so they need no Redis:
+
+```bash
+pip install -r requirements-dev.txt
+pytest -q
+```
+
+CI (GitHub Actions, free) also runs an integration job with a real Redis service and a
+real worker, sending a job that fails once and succeeds on retry.
+
+## How it was built
+
+Written with AI coding agents (Claude Code).
