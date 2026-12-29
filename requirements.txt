@@ -1,4 +1,3 @@
 fastapi==0.162.5
 uvicorn==0.54.0
-celery[redis]==5.4.0
-packaging==24.2  # kombu's Redis transport imports it without declaring it
+celery[redis]==5.7.0
