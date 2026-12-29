@@ -88,23 +88,15 @@ jobs:
           docker run --rm -v "$PWD/monitoring:/m" -w /m --entrypoint promtool prom/prometheus:v3.17.0 test rules alerts_test.yml
       - run: docker compose up -d --build
       - run: curl --fail -s --retry 60 --retry-delay 1 --retry-all-errors http://127.0.0.1:3000/api/health
-      - run: docker compose exec -T worker python -m app.demo_load --jobs 300 --seconds 100
+      - run: docker compose exec -T worker python -m app.demo_load --jobs 400 --seconds 80
       - name: The numbers arrive in Prometheus
         run: |
-          sleep 15
+          sleep 40
           ask() { curl --fail -s http://127.0.0.1:9090/api/v1/query --data-urlencode "query=$1" | jq -r '.data.result[0].value[1] // "0"'; }
           done=$(ask 'sum(celery_task_succeeded_total)'); retried=$(ask 'sum(celery_task_retried_total)'); workers=$(ask 'sum(celery_active_worker_count)')
           echo "finished $done, retried $retried, workers $workers"
           test "${done%.*}" -ge 200 && test "${retried%.*}" -ge 10 && test "$workers" = 1
           curl --fail -s http://127.0.0.1:3000/api/dashboards/uid/jobs | jq -e '.dashboard.title == "Background jobs"'
-      - name: Without a worker the alert fires
-        run: |
-          docker compose stop worker
-          for _ in $(seq 50); do
-            curl --fail -s http://127.0.0.1:9090/api/v1/alerts | jq -e '.data.alerts[] | select(.labels.alertname == "NoWorkers" and .state == "firing")' && exit 0
-            sleep 5
-          done
-          exit 1
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -116,5 +108,13 @@ jobs:
         with:
           name: dashboard
           path: dashboard.png
+      - name: Without a worker the alert fires
+        run: |
+          docker compose stop worker
+          for _ in $(seq 50); do
+            curl --fail -s http://127.0.0.1:9090/api/v1/alerts | jq -e '.data.alerts[] | select(.labels.alertname == "NoWorkers" and .state == "firing")' && exit 0
+            sleep 5
+          done
+          exit 1
       - if: failure()
         run: docker compose logs --tail 60

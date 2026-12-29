@@ -41,6 +41,26 @@ Celery beat runs next to this and has old reports deleted.
 | Health | `/health` answers `503 degraded` when the broker is down instead of crashing |
 | Idempotency | The report is a pure function of its input, so a retried job gives the same result |
 
+## Monitoring
+
+![Grafana dashboard under load](docs/dashboard.png)
+
+```bash
+docker compose -f docker-compose.yml -f compose.monitoring.yml up -d --build
+docker compose exec worker python -m app.demo_load      # a few hundred jobs, some fail on purpose
+```
+
+Grafana is at http://localhost:3000. Three alerts, each for something a person has to act on:
+
+| Alert | When | Stays quiet when |
+|---|---|---|
+| `NoWorkers` | Nobody takes jobs for a minute, or the measurements themselves are missing | A worker restarts |
+| `QueueKeepsGrowing` | More than 100 jobs wait and the queue is not getting shorter | A burst is already being worked off |
+| `JobsFail` | Over 5% fail even after their retries | Retries do their work |
+
+The rules are tested against made-up histories (`monitoring/alerts_test.yml`). CI also puts the stack under load, checks
+that the numbers arrive, stops the worker and waits until the alert really fires.
+
 ## Run
 
 ```bash
