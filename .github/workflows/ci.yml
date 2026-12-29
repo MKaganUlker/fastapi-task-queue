@@ -13,6 +13,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements-dev.txt
+      - run: pip install ruff==0.8.4 && ruff check . && ruff format --check .
       - run: pytest -q
 
   integration:
