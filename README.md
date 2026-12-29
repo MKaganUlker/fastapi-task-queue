@@ -5,9 +5,18 @@
 Long-running work moved out of the request path: a **FastAPI** endpoint accepts a job,
 **Celery** runs it on a worker through **Redis**, and the client polls for progress and the result.
 
-```
-client ──POST /jobs──► FastAPI ──enqueue──► Redis ──► Celery worker ──► result backend (Redis)
-   └──────GET /jobs/{id} (state, progress, result) ◄─────────────────────────┘
+```mermaid
+flowchart LR
+    C([Client]) -->|POST /jobs| A[FastAPI]
+    A -->|202 + job id| C
+    A -->|enqueue| R[(Redis)]
+    R --> W[Celery worker]
+    W -->|progress, result| R
+    W -->|report.csv| F[(Shared volume)]
+    C -->|GET /jobs/id| A
+    C -->|GET /jobs/id/report.csv| A
+    F --> A
+    B[Celery beat] -->|clean up old reports| R
 ```
 
 ## Behaviour
