@@ -1,0 +1,27 @@
+groups:
+  - name: jobs
+    rules:
+      - alert: NoWorkers
+        expr: (sum(celery_active_worker_count{queue_name="celery"}) or vector(0)) < 1
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: No worker is taking jobs. Everything customers send is waiting.
+
+      - alert: QueueKeepsGrowing
+        # Long and not shrinking: a burst that the workers are already working off stays quiet.
+        expr: celery_queue_length{queue_name="celery"} > 100 and deriv(celery_queue_length{queue_name="celery"}[5m]) >= 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value }} jobs are waiting and the queue is not getting shorter."
+
+      - alert: JobsFail
+        # Only jobs that failed for good; one that succeeds on a retry is not counted.
+        expr: |
+          sum(rate(celery_task_failed_total[10m]))
+            / (sum(rate(celery_task_failed_total[10m])) + sum(rate(celery_task_succeeded_total[10m]))) > 0.05
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of the jobs fail even after their retries."

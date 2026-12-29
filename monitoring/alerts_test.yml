@@ -1,0 +1,64 @@
+# promtool test rules monitoring/alerts_test.yml
+rule_files: [alerts.yml]
+evaluation_interval: 30s
+
+tests:
+  - name: a worker that goes away is noticed after a minute, not at once
+    interval: 30s
+    input_series:
+      - {series: 'celery_active_worker_count{queue_name="celery"}', values: "2 2 0x10"}
+    alert_rule_test:
+      - {eval_time: 1m, alertname: NoWorkers, exp_alerts: []}
+      - eval_time: 3m
+        alertname: NoWorkers
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: No worker is taking jobs. Everything customers send is waiting.}
+
+  - name: no measurements at all count as no workers
+    interval: 30s
+    input_series: []
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: NoWorkers
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: No worker is taking jobs. Everything customers send is waiting.}
+
+  - name: a growing queue warns, a burst that is being worked off does not
+    interval: 30s
+    input_series:
+      - {series: 'celery_queue_length{queue_name="celery"}', values: "100+10x40"}
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: QueueKeepsGrowing
+        exp_alerts:
+          - exp_labels: {severity: warning, queue_name: celery}
+            exp_annotations: {summary: "400 jobs are waiting and the queue is not getting shorter."}
+
+  - name: a burst that is being worked off stays quiet
+    interval: 30s
+    input_series:
+      - {series: 'celery_queue_length{queue_name="celery"}', values: "1000-10x40"}
+    alert_rule_test:
+      - {eval_time: 15m, alertname: QueueKeepsGrowing, exp_alerts: []}
+
+  - name: one failure in ten warns, one in a hundred does not
+    interval: 30s
+    input_series:
+      - {series: 'celery_task_failed_total{name="a"}', values: "0+1x40"}
+      - {series: 'celery_task_succeeded_total{name="a"}', values: "0+9x40"}
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: JobsFail
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: "10% of the jobs fail even after their retries."}
+
+  - name: rare failures stay quiet
+    interval: 30s
+    input_series:
+      - {series: 'celery_task_failed_total{name="a"}', values: "0+1x40"}
+      - {series: 'celery_task_succeeded_total{name="a"}', values: "0+99x40"}
+    alert_rule_test:
+      - {eval_time: 15m, alertname: JobsFail, exp_alerts: []}

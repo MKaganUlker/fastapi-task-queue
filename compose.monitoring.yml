@@ -1,0 +1,32 @@
+# docker compose -f docker-compose.yml -f compose.monitoring.yml up -d --build
+# Grafana: http://localhost:3000   Prometheus: http://localhost:9090   (both reachable from this machine only)
+services:
+  exporter:
+    image: danihodovic/celery-exporter:0.12.2
+    command: --broker-url=redis://redis:6379/0 --worker-timeout=60
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports:
+      - "127.0.0.1:9090:9090"
+
+  grafana:
+    image: grafana/grafana:13.0.16
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true" # view only, no account to manage
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/dashboards:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - prometheus

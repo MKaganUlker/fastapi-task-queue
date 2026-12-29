@@ -19,6 +19,8 @@ celery.conf.update(
     task_time_limit=300,
     task_soft_time_limit=240,
     task_track_started=True,
+    worker_send_task_events=True,  # what the monitoring listens to
+    task_send_sent_event=True,
     result_expires=RETENTION_SECONDS,  # state and file disappear together
     task_always_eager=EAGER,
     task_eager_propagates=False,
