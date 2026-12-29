@@ -36,3 +36,28 @@ jobs:
       - run: PYTHONPATH=. python scripts/smoke.py
       - if: always()
         run: cat worker.log
+
+  compose:
+    # The full stack as described in the README: API, worker, beat and Redis.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up -d --build
+      - name: Send a job through the API
+        run: |
+          curl --fail -s --retry 20 --retry-delay 2 --retry-all-errors http://127.0.0.1:8000/health
+          id=$(curl --fail -s -X POST http://127.0.0.1:8000/jobs -H 'content-type: application/json' \
+            -d '{"rows":[{"category":"books","amount":12.5}]}' | jq -r .id)
+          for _ in $(seq 30); do
+            state=$(curl --fail -s "http://127.0.0.1:8000/jobs/$id" | jq -r .state)
+            [ "$state" = SUCCESS ] && break
+            sleep 1
+          done
+          test "$state" = SUCCESS
+      - name: Every service is still running
+        run: |
+          for s in redis api worker beat; do
+            docker compose ps --status running --services | grep -qx "$s" || { echo "$s is down"; exit 1; }
+          done
+      - if: always()
+        run: docker compose logs

@@ -19,7 +19,7 @@ client ──POST /jobs──► FastAPI ──enqueue──► Redis ──► 
 | Fairness | `prefetch_multiplier=1`, so one worker does not hoard long jobs |
 | Runaway jobs | soft and hard time limits |
 | Cancel | `DELETE /jobs/{id}` revokes the task |
-| Periodic work | Celery beat runs a cleanup task hourly |
+| Periodic work | Celery beat triggers an hourly placeholder task; old results expire in Redis by themselves after an hour |
 | Health | `/health` answers `503 degraded` when the broker is down instead of crashing |
 | Idempotency | The report is a pure function of its input, so a retried job gives the same result |
 
@@ -40,7 +40,8 @@ pytest -q
 ```
 
 CI (GitHub Actions, free) also runs an integration job with a real Redis service and a
-real worker, sending a job that fails once and succeeds on retry.
+real worker, sending a job that fails once and succeeds on retry. A third job starts the whole
+Docker Compose stack, sends a job through the API and checks that every service stays up.
 
 ## How it was built
 
