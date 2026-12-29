@@ -6,18 +6,24 @@ Long-running work moved out of the request path: a **FastAPI** endpoint accepts 
 **Celery** runs it on a worker through **Redis**, and the client polls for progress and the result.
 
 ```mermaid
-flowchart LR
-    C([Client]) -->|POST /jobs| A[FastAPI]
-    A -->|202 + job id| C
-    A -->|enqueue| R[(Redis)]
-    R --> W[Celery worker]
-    W -->|progress, result| R
-    W -->|report.csv| F[(Shared volume)]
-    C -->|GET /jobs/id| A
-    C -->|GET /jobs/id/report.csv| A
-    F --> A
-    B[Celery beat] -->|clean up old reports| R
+sequenceDiagram
+    participant C as Client
+    participant A as FastAPI
+    participant R as Redis
+    participant W as Celery worker
+    C->>A: POST /jobs
+    A->>R: enqueue
+    A-->>C: 202 and a job id
+    R->>W: job
+    W->>R: progress, then the result
+    Note over W: CSV saved to a shared volume
+    C->>A: GET /jobs/{id}
+    A-->>C: state and progress
+    C->>A: GET /jobs/{id}/report.csv
+    A-->>C: the file
 ```
+
+Celery beat runs next to this and has old reports deleted.
 
 ## Behaviour
 
